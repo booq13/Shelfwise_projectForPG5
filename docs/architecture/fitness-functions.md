@@ -60,10 +60,13 @@ flowchart TB
 | ID | Test method | Assembly anchor | Assert |
 |---|---|---|---|
 | FF-01 | `FF01_Domain_Should_Not_Depend_On_Other_Layers_Or_Frameworks` | `ProductBatch` | `ShouldNot().HaveDependencyOnAny(FF-01 list)` |
-| FF-02 | `FF02_Domain_Types_Should_Not_Have_Public_Setters` | `ProductBatch` | no public setter (except `init` in records), no public `List<T>` |
-| FF-03 | `FF03_Application_Should_Not_Depend_On_Infrastructure` | `IBatchRepository` | no FF-03 dependency; handlers not public, sealed |
-| FF-04 | `FF04_Acl_Types_Should_Be_Internal` | `PaymentGatewayAcl` | no public type in `Shelfwise.Payments.Infrastructure.Acl`; no dependency on it from `Shelfwise.Payments.Domain` / `Shelfwise.Payments.Application` |
-| FF-05 | `FF05_Catalog_Should_Not_Reference_Other_Services` | `ProductBatch`, `BatchService`, `CatalogDbContext` | no dependency on other `Shelfwise.*` services; all entities in schema `catalog` |
+| FF-02 | `FF02_Domain_Types_Should_Not_Have_Public_Setters` | `ProductBatch` | no public setter (except `init` in records), no public `List<T>`; exceptions excluded |
+| – | `Domain_Exceptions_Should_Inherit_DomainException_And_Be_Sealed` | `ProductBatch` | every non-abstract type in `Shelfwise.Catalog.Domain.Exceptions` inherits `DomainException` and is sealed |
+| FF-03 | `FF03_Application_Should_Not_Depend_On_Infrastructure_Or_Presentation` | `IBatchRepository` | no FF-03 dependency |
+| FF-03 | `FF03_Handlers_Should_Be_Internal_Sealed` | `IBatchRepository` | types matching `(Command\|Query)Handler$` are not public and are sealed |
+| FF-04 | `Infrastructure_Repositories_DbContext_And_Acl_Should_Not_Be_Public` | `DependencyInjection` | types matching `(Repository\|DbContext)$` or in a `.Acl` namespace are not public; at least one type must match |
+| FF-04 | `Foreign_Gateway_Dtos_Should_Not_Leak_Into_Domain_Or_Application` | `ProductBatch`, `IBatchRepository` | no type named `*_DTO` or `Gateway*Dto`; no dependency on `Shelfwise.Payments.Infrastructure.Acl` |
+| FF-05 | `FF05_Catalog_Should_Not_Reference_Other_Services` | `ProductBatch`, `IBatchRepository`, `DependencyInjection` | no dependency on other `Shelfwise.*` services |
 
 Failure message: rule ID + failing type names.
 
