@@ -235,4 +235,37 @@ public class ProductBatchTests
         Assert.Equal(8, reservation.Quantity);
         Assert.Equal(Today, reservation.ReservedOn);
     }
+
+    // Delete batch -> only without reservations
+
+    [Fact]
+    public void EnsureCanBeDeleted_WhenNoReservations_DoesNotThrow()
+    {
+        // Arrange
+        var batch = CreateBatch();
+
+        // Act
+        var exception = Record.Exception(() => batch.EnsureCanBeDeleted());
+
+        // Assert
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_WhenBatchHasReservations_ThrowsBatchHasReservationsException()
+    {
+        // Arrange
+        var batch = CreateBatch();
+        batch.ReserveStock(Guid.NewGuid(), 5, Today);
+        batch.ReserveStock(Guid.NewGuid(), 7, Today);
+
+        // Act
+        var ex = Assert.Throws<BatchHasReservationsException>(() => batch.EnsureCanBeDeleted());
+
+        // Assert
+        Assert.Equal("batch.has_reservations", ex.Code);
+        Assert.Equal(batch.Id, ex.BatchId);
+        Assert.Equal(2, ex.ReservationCount);
+        Assert.Equal(12, batch.ReservedQuantity); // state untouched
+    }
 }

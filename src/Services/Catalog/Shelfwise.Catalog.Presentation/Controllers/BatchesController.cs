@@ -1,20 +1,35 @@
 using Microsoft.AspNetCore.Mvc;
+using Shelfwise.Catalog.Application.Abstractions.Messaging;
 using Shelfwise.Catalog.Application.DTOs;
-using Shelfwise.Catalog.Application.Services;
+using Shelfwise.Catalog.Application.Features.Batches.Commands;
+using Shelfwise.Catalog.Application.Features.Batches.Queries;
 using Shelfwise.Catalog.Domain.Exceptions;
 using Shelfwise.Catalog.Presentation.Contracts;
 
 namespace Shelfwise.Catalog.Presentation.Controllers;
 
 [ApiController]
-[Route("api/batches")]
+[Route("api/v1/batches")]
 public sealed class BatchesController : ControllerBase
 {
-    private readonly IBatchService _batchService;
+    private readonly ICommandHandler<RegisterBatchCommand, BatchDto> _registerBatch;
+    private readonly ICommandHandler<ReserveStockCommand, BatchDto> _reserveStock;
+    private readonly ICommandHandler<DeleteBatchCommand, bool> _deleteBatch;
+    private readonly IQueryHandler<GetBatchByIdQuery, BatchDto?> _getBatchById;
+    private readonly IQueryHandler<GetAllBatchesQuery, IReadOnlyList<BatchDto>> _getAllBatches;
 
-    public BatchesController(IBatchService batchService)
+    public BatchesController(
+        ICommandHandler<RegisterBatchCommand, BatchDto> registerBatch,
+        ICommandHandler<ReserveStockCommand, BatchDto> reserveStock,
+        ICommandHandler<DeleteBatchCommand, bool> deleteBatch,
+        IQueryHandler<GetBatchByIdQuery, BatchDto?> getBatchById,
+        IQueryHandler<GetAllBatchesQuery, IReadOnlyList<BatchDto>> getAllBatches)
     {
-        _batchService = batchService;
+        _registerBatch = registerBatch;
+        _reserveStock = reserveStock;
+        _deleteBatch = deleteBatch;
+        _getBatchById = getBatchById;
+        _getAllBatches = getAllBatches;
     }
 
     // Command: Register batch -> 201 Created
@@ -25,8 +40,9 @@ public sealed class BatchesController : ControllerBase
     {
         try
         {
-            var batch = await _batchService.RegisterBatchAsync(
-                request.ProductId, request.Quantity, request.ExpiryDate, cancellationToken);
+            var batch = await _registerBatch.HandleAsync(
+                new RegisterBatchCommand(request.ProductId, request.Quantity, request.ExpiryDate),
+                cancellationToken);
 
             return CreatedAtAction(nameof(GetBatch), new { batchId = batch.BatchId }, batch);
         }
@@ -44,7 +60,7 @@ public sealed class BatchesController : ControllerBase
     [HttpGet("{batchId:guid}")]
     public async Task<ActionResult<BatchDto>> GetBatch(Guid batchId, CancellationToken cancellationToken)
     {
-        var batch = await _batchService.GetBatchAsync(batchId, cancellationToken);
+        var batch = await _getBatchById.HandleAsync(new GetBatchByIdQuery(batchId), cancellationToken);
         if (batch is null)
         {
             return NotFound(new { code = "batch.not_found", message = $"Batch '{batchId}' was not found." });
@@ -53,21 +69,23 @@ public sealed class BatchesController : ControllerBase
         return Ok(batch);
     }
 
-     // Query: list of all batches -> 200
+    // Query: list of batches (optionally by product, earliest expiry first) -> 200
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<BatchDto>>> GetBatches(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<BatchDto>>> GetBatches(
+        [FromQuery] Guid? productId,
+        CancellationToken cancellationToken)
     {
-        var batches = await _batchService.GetBatchesAsync(cancellationToken);
+        var batches = await _getAllBatches.HandleAsync(new GetAllBatchesQuery(productId), cancellationToken);
         return Ok(batches);
     }
 
-    // Command: delete a batch -> 204 / 404
+    // Command: delete a batch -> 204 / 404 / 422
     [HttpDelete("{batchId:guid}")]
     public async Task<IActionResult> DeleteBatch(Guid batchId, CancellationToken cancellationToken)
     {
         try
         {
-            await _batchService.DeleteBatchAsync(batchId, cancellationToken);
+            await _deleteBatch.HandleAsync(new DeleteBatchCommand(batchId), cancellationToken);
             return NoContent();
         }
         catch (DomainException ex)
@@ -85,8 +103,9 @@ public sealed class BatchesController : ControllerBase
     {
         try
         {
-            var batch = await _batchService.ReserveStockAsync(
-                batchId, request.OrderId, request.Quantity, cancellationToken);
+            var batch = await _reserveStock.HandleAsync(
+                new ReserveStockCommand(batchId, request.OrderId, request.Quantity),
+                cancellationToken);
 
             return Ok(batch);
         }
@@ -123,6 +142,13 @@ public sealed class BatchesController : ControllerBase
             expiryDate = expiredEx.ExpiryDate
         }),
 
+        BatchHasReservationsException reservationsEx => UnprocessableEntity(new
+        {
+            code = reservationsEx.Code,
+            message = reservationsEx.Message,
+            reservationCount = reservationsEx.ReservationCount
+        }),
+
         _ => UnprocessableEntity(new { code = ex.Code, message = ex.Message })
     };
-} 
+}

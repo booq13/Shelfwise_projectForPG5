@@ -1,13 +1,13 @@
 @HostAddress = http://localhost:5012
 
-### 1. List of batches (two are seeded on startup)
-GET {{HostAddress}}/api/batches
+### 1. List of batches (two are seeded on startup); add ?productId=<guid> to filter
+GET {{HostAddress}}/api/v1/batches
 
 ### 2. One batch (paste a batchId from the list above)
-GET {{HostAddress}}/api/batches/PASTE-BATCH-ID
+GET {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID
 
 ### 3. Register a new batch -> 201 Created
-POST {{HostAddress}}/api/batches
+POST {{HostAddress}}/api/v1/batches
 Content-Type: application/json
 
 {
@@ -17,7 +17,7 @@ Content-Type: application/json
 }
 
 ### 4. Reserve stock -> 200 OK (paste the batchId from step 3)
-POST {{HostAddress}}/api/batches/PASTE-BATCH-ID/reservations
+POST {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID/reservations
 Content-Type: application/json
 
 {
@@ -26,7 +26,7 @@ Content-Type: application/json
 }
 
 ### 5. Reserve from the sold-out yogurt batch -> 422 (paste its batchId from step 1)
-POST {{HostAddress}}/api/batches/PASTE-YOGURT-BATCH-ID/reservations
+POST {{HostAddress}}/api/v1/batches/PASTE-YOGURT-BATCH-ID/reservations
 Content-Type: application/json
 
 {
@@ -34,5 +34,5 @@ Content-Type: application/json
   "quantity": 1
 }
 
-### 6. Delete a batch -> 204 No Content
-DELETE {{HostAddress}}/api/batches/PASTE-BATCH-ID
+### 6. Delete a batch without reservations -> 204 No Content (a batch with reservations -> 422 batch.has_reservations)
+DELETE {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID

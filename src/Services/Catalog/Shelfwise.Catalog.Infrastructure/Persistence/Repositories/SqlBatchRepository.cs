@@ -20,18 +20,33 @@ internal sealed class SqlBatchRepository : IBatchRepository
             .FirstOrDefaultAsync(b => b.Id == batchId, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<ProductBatch>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async Task<ProductBatch?> GetByIdReadOnlyAsync(Guid batchId, CancellationToken cancellationToken = default)
     {
         return await _dbContext.Batches
             .AsNoTracking()
             .Include(b => b.Reservations)
+            .FirstOrDefaultAsync(b => b.Id == batchId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ProductBatch>> GetAllAsync(Guid? productId, CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.Batches
+            .AsNoTracking()
+            .Include(b => b.Reservations)
+            .AsQueryable();
+
+        if (productId is not null)
+        {
+            query = query.Where(b => b.ProductId == productId);
+        }
+
+        return await query
             .OrderBy(b => b.ExpiryDate)
             .ToListAsync(cancellationToken);
     }
 
     public async Task SaveAsync(ProductBatch batch, CancellationToken cancellationToken = default)
     {
-        
         if (_dbContext.Entry(batch).State == EntityState.Detached)
         {
             await _dbContext.Batches.AddAsync(batch, cancellationToken);

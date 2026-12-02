@@ -1,4 +1,4 @@
-using Shelfwise.Catalog.Application.Services;
+using Shelfwise.Catalog.Application;
 using Shelfwise.Catalog.Infrastructure;
 using Shelfwise.Catalog.Infrastructure.Persistence.Seeders;
 
@@ -7,8 +7,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Application layer: unchanged since Lab 3
-builder.Services.AddScoped<IBatchService, BatchService>();
+// Application layer: CQRS command/query handlers
+builder.Services.AddApplication();
 
 // Infrastructure layer: CatalogDbContext, SqlBatchRepository, SystemClock, CatalogDataSeeder
 builder.Services.AddInfrastructure(builder.Configuration);

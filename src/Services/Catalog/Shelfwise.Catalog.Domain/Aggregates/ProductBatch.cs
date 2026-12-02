@@ -78,4 +78,11 @@ public sealed class ProductBatch
     {
         _reservations.RemoveAll(r => r.OrderId == orderId);
     }
+
+    // Invariant: a batch with reservations cannot be deleted
+    public void EnsureCanBeDeleted()
+    {
+        if (_reservations.Count > 0)
+            throw new BatchHasReservationsException(Id, _reservations.Count);
+    }
 }
