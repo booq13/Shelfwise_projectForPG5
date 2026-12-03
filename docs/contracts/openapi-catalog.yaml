@@ -4,6 +4,7 @@ info:
   version: 1.0.0
   description: >-
     Product batches with expiry dates and stock reservations.
+    Endpoints and Idempotency-Key handling: docs/architecture/rest-and-error-catalog.md.
     Upstream supplier for Ordering (Customer–Supplier on the Context Map).
     Compatible changes stay in /api/v1; breaking changes go to /api/v2 (expand–contract).
 
@@ -43,6 +44,8 @@ paths:
             Location:
               schema:
                 type: string
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -53,42 +56,93 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/IdempotencyInProgress'
+        '422':
+          description: Expiry date not later than today, or Idempotency-Key reused with another body
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                invalidExpiryDate:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.invalid_expiry_date"
+                    title: Invalid expiry date
+                    status: 422
+                    detail: Expiry date (2026-11-01) must be later than today (2026-11-04).
+                    instance: /api/v1/batches
+                    errorCode: batch.invalid_expiry_date
+                payloadMismatch:
+                  $ref: '#/components/examples/PayloadMismatch'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     get:
       tags: [Batches]
       operationId: listBatches
-      summary: List batches ordered by expiry date
+      summary: List batches (keyset paging, earliest expiry first)
       parameters:
         - name: productId
           in: query
           required: false
-          description: Return only batches of this product (earliest expiry first).
           schema:
             type: string
             format: uuid
           example: "11111111-1111-1111-1111-111111111111"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BatchStatus'
+        - name: expiresBefore
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [expiryDate, -expiryDate]
+            default: expiryDate
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque value of nextCursor from the previous page (base64url of "expiryDate|batchId" of the last item).
+          schema:
+            type: string
+            maxLength: 200
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/BatchDto'
+                $ref: '#/components/schemas/BatchPage'
               examples:
-                list:
+                page:
                   value:
-                    - batchId: "5bf1405b-5ab3-4aa1-ae90-25dd58ab4964"
-                      productId: "11111111-1111-1111-1111-111111111111"
-                      expiryDate: "2026-12-31"
-                      status: Active
-                      deliveredQuantity: 50
-                      reservedQuantity: 0
-                      availableQuantity: 50
-                      reservations: []
+                    items:
+                      - batchId: "5bf1405b-5ab3-4aa1-ae90-25dd58ab4964"
+                        productId: "11111111-1111-1111-1111-111111111111"
+                        expiryDate: "2026-12-10"
+                        status: Active
+                        deliveredQuantity: 50
+                        reservedQuantity: 4
+                        availableQuantity: 46
+                        reservations: []
+                    pageSize: 1
+                    hasNextPage: true
+                    nextCursor: "MjAyNi0xMi0xMHw1YmYxNDA1Yi01YWIzLTRhYTEtYWU5MC0yNWRkNThhYjQ5NjQ"
         '400':
           $ref: '#/components/responses/BadRequest'
         '503':
@@ -141,6 +195,7 @@ paths:
                     type: "https://shelfwise.local/errors/batch.has_reservations"
                     title: Batch has reservations
                     status: 422
+                    detail: Batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' cannot be deleted because it has 1 reservation(s).
                     errorCode: batch.has_reservations
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
@@ -169,6 +224,9 @@ paths:
       responses:
         '200':
           description: OK
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema:
@@ -193,9 +251,9 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/IdempotencyInProgress'
         '422':
-          description: Not enough stock or batch expired
+          description: Not enough stock, batch expired, or Idempotency-Key reused with another body
           content:
             application/problem+json:
               schema:
@@ -206,8 +264,199 @@ paths:
                     type: "https://shelfwise.local/errors/batch.insufficient_stock"
                     title: Insufficient stock
                     status: 422
-                    detail: Cannot reserve 4 items. Only 0 available.
+                    detail: Cannot reserve 4 items. Only 0 available in this batch.
                     errorCode: batch.insufficient_stock
+                expired:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.expired"
+                    title: Batch expired
+                    status: 422
+                    detail: Batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' expired on 2026-11-07 and cannot be reserved.
+                    errorCode: batch.expired
+                payloadMismatch:
+                  $ref: '#/components/examples/PayloadMismatch'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/batches/{batchId}/reservations/{orderId}:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Batches]
+      operationId: releaseReservation
+      summary: Release stock reservation of an order
+      description: SoldOut → Active when stock returns. Idempotent by definition; a repeated call returns 404 batch.reservation_not_found.
+      responses:
+        '204':
+          description: Released
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Batch not found, or the order has no reservation in this batch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                batchNotFound:
+                  $ref: '#/components/examples/BatchNotFound'
+                reservationNotFound:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.reservation_not_found"
+                    title: Reservation not found
+                    status: 404
+                    detail: Order '66666666-6666-6666-6666-666666666666' has no reservation in batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964'.
+                    instance: /api/v1/batches/5bf1405b-5ab3-4aa1-ae90-25dd58ab4964/reservations/66666666-6666-6666-6666-666666666666
+                    errorCode: batch.reservation_not_found
+        '409':
+          $ref: '#/components/responses/WrittenOff'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/batches/{batchId}/closure:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags: [Batches]
+      operationId: closeBatch
+      summary: Close batch (Active → SoldOut)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchChanged'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Stock still available, batch written off, or request in progress
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                hasAvailableStock:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.has_available_stock"
+                    title: Batch has available stock
+                    status: 409
+                    detail: Batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' still has 46 available items and cannot be closed.
+                    errorCode: batch.has_available_stock
+                writtenOff:
+                  $ref: '#/components/examples/WrittenOff'
+                inProgress:
+                  $ref: '#/components/examples/RequestInProgress'
+        '422':
+          $ref: '#/components/responses/IdempotencyPayloadMismatch'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/batches/{batchId}/expiration:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags: [Batches]
+      operationId: markBatchAsExpired
+      summary: Mark batch as expired (Active → Expired), called by the daily timer
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchChanged'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Batch written off or request in progress
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                writtenOff:
+                  $ref: '#/components/examples/WrittenOff'
+                inProgress:
+                  $ref: '#/components/examples/RequestInProgress'
+        '422':
+          description: Expiry date not passed yet, or Idempotency-Key reused with another body
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                notYetExpired:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.not_yet_expired"
+                    title: Batch not yet expired
+                    status: 422
+                    detail: Batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' expires on 2026-12-31 and cannot be marked as expired on 2026-11-04.
+                    errorCode: batch.not_yet_expired
+                payloadMismatch:
+                  $ref: '#/components/examples/PayloadMismatch'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/v1/batches/{batchId}/write-off:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags: [Batches]
+      operationId: writeOffBatch
+      summary: Write off batch (Active / Expired → WrittenOff), releases all reservations
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WriteOffBatchRequest'
+            examples:
+              damaged:
+                value:
+                  reason: Damaged
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchChanged'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Batch already written off or request in progress
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                writtenOff:
+                  $ref: '#/components/examples/WrittenOff'
+                inProgress:
+                  $ref: '#/components/examples/RequestInProgress'
+        '422':
+          description: Reason does not match the state, or Idempotency-Key reused with another body
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                invalidReason:
+                  value:
+                    type: "https://shelfwise.local/errors/batch.invalid_write_off_reason"
+                    title: Invalid write-off reason
+                    status: 422
+                    detail: Reason Expired is allowed only for an expired batch.
+                    errorCode: batch.invalid_write_off_reason
+                payloadMismatch:
+                  $ref: '#/components/examples/PayloadMismatch'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -230,6 +479,12 @@ components:
         format: uuid
       example: "5bf1405b-5ab3-4aa1-ae90-25dd58ab4964"
 
+  headers:
+    IdempotentReplayed:
+      description: true when the saved response of an earlier call with the same Idempotency-Key is returned.
+      schema:
+        type: boolean
+
   schemas:
     RegisterBatchRequest:
       type: object
@@ -248,7 +503,7 @@ components:
           minLength: 10
           maxLength: 10
           pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-          description: Must be later than today (otherwise 400 batch.invalid_expiry_date).
+          description: Must be later than today (otherwise 422 batch.invalid_expiry_date).
 
     ReserveStockRequest:
       type: object
@@ -261,6 +516,33 @@ components:
         quantity:
           type: integer
           minimum: 1
+
+    WriteOffBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [Expired, Damaged, Recalled]
+
+    BatchPage:
+      type: object
+      required: [items, pageSize, hasNextPage, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BatchDto'
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        hasNextPage:
+          type: boolean
+        nextCursor:
+          type: [string, 'null']
 
     BatchDto:
       type: object
@@ -332,6 +614,15 @@ components:
           type: string
           pattern: '^[a-z]+(\.[a-z_]+)+$'
           maxLength: 64
+        traceId:
+          type: string
+        errors:
+          type: object
+          description: Only for 400 validation.contract_violation, messages grouped by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
 
   responses:
     BadRequest:
@@ -346,8 +637,17 @@ components:
                 type: "https://shelfwise.local/errors/batch.invalid_quantity"
                 title: Invalid quantity
                 status: 400
-                detail: Quantity must be greater than zero.
+                detail: Quantity must be greater than zero, but was 0.
                 errorCode: batch.invalid_quantity
+            contractViolation:
+              value:
+                type: "https://shelfwise.local/errors/validation.contract_violation"
+                title: Input contract validation error
+                status: 400
+                detail: One or more request fields do not meet the constraints of the OpenAPI schema.
+                errorCode: validation.contract_violation
+                errors:
+                  pageSize: ["The value must be between 1 and 100."]
     NotFound:
       description: Batch not found
       content:
@@ -356,24 +656,48 @@ components:
             $ref: '#/components/schemas/ProblemDetails'
           examples:
             notFound:
-              value:
-                type: "https://shelfwise.local/errors/batch.not_found"
-                title: Batch not found
-                status: 404
-                errorCode: batch.not_found
-    IdempotencyConflict:
-      description: Idempotency-Key reused with a different request
+              $ref: '#/components/examples/BatchNotFound'
+    IdempotencyInProgress:
+      description: A request with the same Idempotency-Key is still running
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          example: 2
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           examples:
-            conflict:
-              value:
-                type: "https://shelfwise.local/errors/request.idempotency_conflict"
-                title: Idempotency conflict
-                status: 409
-                errorCode: request.idempotency_conflict
+            inProgress:
+              $ref: '#/components/examples/RequestInProgress'
+    IdempotencyPayloadMismatch:
+      description: Idempotency-Key reused with a different request body
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            payloadMismatch:
+              $ref: '#/components/examples/PayloadMismatch'
+    WrittenOff:
+      description: Batch is written off (final state)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            writtenOff:
+              $ref: '#/components/examples/WrittenOff'
+    BatchChanged:
+      description: OK
+      headers:
+        Idempotent-Replayed:
+          $ref: '#/components/headers/IdempotentReplayed'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BatchDto'
     ServiceUnavailable:
       description: Service unavailable
       content:
@@ -386,6 +710,7 @@ components:
                 type: "https://shelfwise.local/errors/catalog.unavailable"
                 title: Service unavailable
                 status: 503
+                detail: Catalog database is not available. Retry with the same Idempotency-Key.
                 errorCode: catalog.unavailable
 
   examples:
@@ -399,3 +724,31 @@ components:
         reservedQuantity: 0
         availableQuantity: 50
         reservations: []
+    RequestInProgress:
+      value:
+        type: "https://shelfwise.local/errors/idempotency.request_in_progress"
+        title: Request in progress
+        status: 409
+        detail: A request with this Idempotency-Key is still being processed.
+        errorCode: idempotency.request_in_progress
+    PayloadMismatch:
+      value:
+        type: "https://shelfwise.local/errors/idempotency.payload_mismatch"
+        title: Idempotency key payload mismatch
+        status: 422
+        detail: This Idempotency-Key was already used with a different request body.
+        errorCode: idempotency.payload_mismatch
+    WrittenOff:
+      value:
+        type: "https://shelfwise.local/errors/batch.written_off"
+        title: Batch written off
+        status: 409
+        detail: Batch '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' is written off and cannot be changed.
+        errorCode: batch.written_off
+    BatchNotFound:
+      value:
+        type: "https://shelfwise.local/errors/batch.not_found"
+        title: Batch not found
+        status: 404
+        detail: Batch with ID '5bf1405b-5ab3-4aa1-ae90-25dd58ab4964' was not found.
+        errorCode: batch.not_found
