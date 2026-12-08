@@ -23,6 +23,8 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Your_strong_Password123!}
       MSSQL_PID: "Developer"
+      # Without a cap SQL Server takes ~80% of the Docker VM memory.
+      MSSQL_MEMORY_LIMIT_MB: "2048"
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
       interval: 10s
@@ -54,6 +56,7 @@ services:
       KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: "1"
       KAFKA_CFG_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
       ALLOW_PLAINTEXT_LISTENER: "yes"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
     ports:
       - "9094:9094"
     volumes:
