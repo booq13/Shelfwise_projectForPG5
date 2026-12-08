@@ -36,3 +36,25 @@ Content-Type: application/json
 
 ### 6. Delete a batch without reservations -> 204 No Content (a batch with reservations -> 422 batch.has_reservations)
 DELETE {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID
+
+### 7a. Delete with reservations, step 1: register a batch -> 201 (paste its batchId below)
+POST {{HostAddress}}/api/v1/batches
+Content-Type: application/json
+
+{
+  "productId": "77777777-7777-7777-7777-777777777777",
+  "quantity": 5,
+  "expiryDate": "2027-01-31"
+}
+
+### 7b. Delete with reservations, step 2: reserve stock on it -> 200
+POST {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID-FROM-7A/reservations
+Content-Type: application/json
+
+{
+  "orderId": "88888888-8888-8888-8888-888888888888",
+  "quantity": 2
+}
+
+### 7c. Delete with reservations, step 3: delete it -> 422 batch.has_reservations
+DELETE {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID-FROM-7A

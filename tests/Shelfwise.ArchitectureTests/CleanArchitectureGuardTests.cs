@@ -62,10 +62,15 @@ public sealed class CleanArchitectureGuardTests
     {
         var violations = new List<string>();
 
-        foreach (var type in domain.GetTypes().Where(t =>
+        var inspected = domain.GetTypes().Where(t =>
                      t.IsClass
                      && t.GetCustomAttribute<CompilerGeneratedAttribute>() is null
-                     && !typeof(Exception).IsAssignableFrom(t)))
+                     && !typeof(Exception).IsAssignableFrom(t)).ToList();
+
+        Assert.True(inspected.Count > 0,
+            $"FF-02 violated: no type was inspected in {domain.GetName().Name}; the rule would pass vacuously");
+
+        foreach (var type in inspected)
         {
             var isRecord = type.GetMethod("<Clone>$", BindingFlags.Public | BindingFlags.Instance) is not null;
 
@@ -97,11 +102,17 @@ public sealed class CleanArchitectureGuardTests
     [Fact]
     public void Domain_Exceptions_Should_Inherit_DomainException_And_Be_Sealed()
     {
-        var violations = Domain.GetTypes()
+        var exceptions = Domain.GetTypes()
             .Where(t => t.Namespace == DomainExceptionsNamespace
                         && t.IsClass
                         && !t.IsAbstract
                         && t.GetCustomAttribute<CompilerGeneratedAttribute>() is null)
+            .ToList();
+
+        Assert.True(exceptions.Count > 0,
+            "DOMAIN-EXCEPTIONS violated: no exception type found in Catalog.Domain; the rule would pass vacuously");
+
+        var violations = exceptions
             .Where(t => !typeof(DomainException).IsAssignableFrom(t) || !t.IsSealed)
             .Select(t => t.Name)
             .ToList();
@@ -130,8 +141,13 @@ public sealed class CleanArchitectureGuardTests
     [Fact]
     public void FF03_Handlers_Should_Be_Internal_Sealed()
     {
-        var result = Types.InAssembly(Application)
-            .That().HaveNameMatching("(Command|Query)Handler$")
+        var handlers = Types.InAssembly(Application)
+            .That().HaveNameMatching("(Command|Query)Handler$");
+
+        Assert.True(handlers.GetTypes().Any(),
+            "FF-03 violated: no (Command|Query)Handler type found in Catalog.Application; the rule would pass vacuously");
+
+        var result = handlers
             .Should().NotBePublic()
             .And().BeSealed()
             .GetResult();

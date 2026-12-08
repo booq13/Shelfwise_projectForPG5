@@ -70,9 +70,12 @@ public class ReserveStockCommandHandlerTests
     {
         var batch = GivenExistingBatch(quantity: 3);
 
-        await Assert.ThrowsAsync<InsufficientStockException>(
+        var ex = await Assert.ThrowsAsync<InsufficientStockException>(
             () => _sut.HandleAsync(new ReserveStockCommand(batch.Id, Guid.NewGuid(), 10)));
 
+        Assert.Equal("batch.insufficient_stock", ex.Code);
+        Assert.Empty(batch.Reservations);
+        Assert.Equal(3, batch.AvailableQuantity);
         VerifyNeverSaved();
     }
 
@@ -82,9 +85,12 @@ public class ReserveStockCommandHandlerTests
         var batch = GivenExistingBatch();
         _clockMock.Setup(c => c.Today).Returns(Today.AddDays(11));
 
-        await Assert.ThrowsAsync<BatchExpiredException>(
+        var ex = await Assert.ThrowsAsync<BatchExpiredException>(
             () => _sut.HandleAsync(new ReserveStockCommand(batch.Id, Guid.NewGuid(), 1)));
 
+        Assert.Equal("batch.expired", ex.Code);
+        Assert.Empty(batch.Reservations);
+        Assert.Equal(100, batch.AvailableQuantity);
         VerifyNeverSaved();
     }
 }

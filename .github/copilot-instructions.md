@@ -1,7 +1,7 @@
 # Shelfwise – Working Rules & Architecture
 
 Backend for shops selling products with expiry dates (.NET 10, ASP.NET Core, EF Core, MSSQL, xUnit + Moq).
-Currently, **Catalog** (`src/Services/Catalog`) is the main implemented service; `Pricing`, `Ordering`, `Payments`, `Invoicing`, and `Customers` are still scaffolds.
+Currently, **Catalog** (`src/Services/Catalog`) is the main implemented service; **Payments** has Domain, Application and Infrastructure (ACL for the payment gateway); `Pricing`, `Ordering`, `Invoicing`, and `Customers` are still scaffolds.
 
 ## Specs & Contracts
 
@@ -10,6 +10,8 @@ Check the docs before introducing new types, exceptions, or endpoints so names s
 - `docs/architecture/aggregates-and-invariants.md` – Value Objects (`Quantity`, `ExpiryDate`, `Money`, `DiscountRate`) and strongly typed IDs
 - `docs/architecture/stateDiagram-ProductBatch.md` – `ProductBatch` lifecycle, invariants, domain exceptions, and Given–When–Then scenarios
 - `docs/architecture/context-map.md` – Bounded Contexts and payment gateway ACL contract (ports, fields, error codes)
+- `docs/architecture/rest-and-error-catalog.md` – REST endpoints, Idempotency-Key, RFC 9457 error codes
+- `docs/architecture/resilience-policies.md` – Polly pipeline for Ordering → Catalog
 - `docs/architecture/fitness-functions.md` – architectural rules (`FF-01`..`FF-07`; `FF-01`..`FF-05` enforced by `CleanArchitectureGuardTests`)
 - `docs/contracts/openapi-catalog.yaml` – HTTP contract for the Catalog API
 
@@ -35,7 +37,7 @@ Keep changes small and incremental instead of building entire modules in one go:
 
 ## Service Structure & Boundaries
 
-Every service under `src/Services/<Context>/` follows these layers. **Catalog** has all four projects; the scaffolds get an Infrastructure project when they need persistence:
+Every service under `src/Services/<Context>/` follows these layers. **Catalog** has all four projects, **Payments** has Domain, Application, Infrastructure (ACL) and Presentation; the scaffolds get an Infrastructure project when they need persistence:
 
 - **Domain** (`Shelfwise.<Context>.Domain`): aggregates, entities, Value Objects, and domain exceptions. Must stay completely dependency-free (no NuGet packages or project references).
 - **Application** (`Shelfwise.<Context>.Application`): commands, queries, handlers, DTOs, repository interfaces, `IClock` (`Abstractions/`), and external ports (`Ports/`). References only Domain.

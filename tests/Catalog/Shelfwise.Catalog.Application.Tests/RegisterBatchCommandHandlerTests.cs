@@ -43,9 +43,10 @@ public class RegisterBatchCommandHandlerTests
     [Fact]
     public async Task RegisterBatch_WhenExpiryDateInThePast_ThrowsAndNeverSaves()
     {
-        await Assert.ThrowsAsync<InvalidExpiryDateException>(
+        var ex = await Assert.ThrowsAsync<InvalidExpiryDateException>(
             () => _sut.HandleAsync(new RegisterBatchCommand(Guid.NewGuid(), 10, Today.AddDays(-1))));
 
+        Assert.Equal("batch.invalid_expiry_date", ex.Code);
         _repositoryMock.Verify(
             r => r.SaveAsync(It.IsAny<ProductBatch>(), It.IsAny<CancellationToken>()), Times.Never);
     }
