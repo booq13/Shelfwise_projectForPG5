@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Shelfwise.Payments.Application\Shelfwise.Payments.Application.csproj" />
     <ProjectReference Include="..\Shelfwise.Payments.Domain\Shelfwise.Payments.Domain.csproj" />
+    <ProjectReference Include="..\Shelfwise.Payments.Infrastructure\Shelfwise.Payments.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

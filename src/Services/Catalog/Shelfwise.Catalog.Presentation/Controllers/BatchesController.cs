@@ -124,8 +124,11 @@ public sealed class BatchesController : ControllerBase
     {
         BatchNotFoundException => NotFound(new { code = ex.Code, message = ex.Message }),
 
-        InvalidQuantityException or InvalidExpiryDateException =>
+        InvalidQuantityException =>
             BadRequest(new { code = ex.Code, message = ex.Message }),
+
+        InvalidExpiryDateException =>
+            UnprocessableEntity(new { code = ex.Code, message = ex.Message }),
 
         InsufficientStockException stockEx => UnprocessableEntity(new
         {

@@ -23,6 +23,9 @@
     <ProjectReference Include="..\..\src\Services\Catalog\Shelfwise.Catalog.Domain\Shelfwise.Catalog.Domain.csproj" />
     <ProjectReference Include="..\..\src\Services\Catalog\Shelfwise.Catalog.Application\Shelfwise.Catalog.Application.csproj" />
     <ProjectReference Include="..\..\src\Services\Catalog\Shelfwise.Catalog.Infrastructure\Shelfwise.Catalog.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Payments\Shelfwise.Payments.Domain\Shelfwise.Payments.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Payments\Shelfwise.Payments.Application\Shelfwise.Payments.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Payments\Shelfwise.Payments.Infrastructure\Shelfwise.Payments.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

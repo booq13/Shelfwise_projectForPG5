@@ -175,7 +175,7 @@ How the status is chosen:
 | `OrderAlreadyConfirmedException` (Ordering.Domain) | `order.already_confirmed` | 409 | Order already confirmed | cancellation of a confirmed order | No |
 | `StockShortageException` (Ordering.Application) | `order.stock_shortage` | 422 | Stock shortage | `HttpCatalogClient` got 422 `batch.insufficient_stock` / `batch.expired`, or 404 `batch.not_found` for every FEFO batch | No |
 | `PaymentDeclinedException` (Payments.Domain, ACL) | `payments.card_declined` | 422 | Payment declined | gateway `result_code` 51 / 54 (`context-map.md`) | No |
-| `PaymentIntegrationException` (Payments.Infrastructure, ACL) | `payments.gateway_unavailable` | 503 | Payment gateway unavailable | gateway `result_code` 91, timeout | Yes, same key |
+| `PaymentIntegrationException` (Payments.Application, ACL) | `payments.gateway_unavailable` | 503 | Payment gateway unavailable | gateway `result_code` 91, timeout | Yes, same key |
  
 How `HttpCatalogClient` reads a Problem Details answer from Catalog:
 - 422 `batch.insufficient_stock` / `batch.expired`: no retry; the error becomes `StockShortageException`, Ordering answers 422 `order.stock_shortage` with the same `traceId`;

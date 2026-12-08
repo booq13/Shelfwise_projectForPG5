@@ -24,6 +24,7 @@
   <Folder Name="/Services/Payments/">
     <Project Path="src/Services/Payments/Shelfwise.Payments.Application/Shelfwise.Payments.Application.csproj" />
     <Project Path="src/Services/Payments/Shelfwise.Payments.Domain/Shelfwise.Payments.Domain.csproj" />
+    <Project Path="src/Services/Payments/Shelfwise.Payments.Infrastructure/Shelfwise.Payments.Infrastructure.csproj" />
     <Project Path="src/Services/Payments/Shelfwise.Payments.Presentation/Shelfwise.Payments.Presentation.csproj" />
   </Folder>
   <Folder Name="/Services/Pricing/">
@@ -37,5 +38,9 @@
   <Folder Name="/Tests/Catalog/">
     <Project Path="tests/Catalog/Shelfwise.Catalog.Application.Tests/Shelfwise.Catalog.Application.Tests.csproj" />
     <Project Path="tests/Catalog/Shelfwise.Catalog.Domain.Tests/Shelfwise.Catalog.Domain.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Tests/Payments/">
+    <Project Path="tests/Payments/Shelfwise.Payments.Domain.Tests/Shelfwise.Payments.Domain.Tests.csproj" />
+    <Project Path="tests/Payments/Shelfwise.Payments.Infrastructure.Tests/Shelfwise.Payments.Infrastructure.Tests.csproj" />
   </Folder>
 </Solution>
