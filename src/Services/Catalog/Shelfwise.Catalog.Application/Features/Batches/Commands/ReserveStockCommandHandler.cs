@@ -25,6 +25,6 @@ internal sealed class ReserveStockCommandHandler : ICommandHandler<ReserveStockC
         batch.ReserveStock(command.OrderId, command.Quantity, _clock.Today);
 
         await _batchRepository.SaveAsync(batch, cancellationToken);
-        return batch.ToDto();
+        return batch.ToDto(_clock.Today);
     }
 }

@@ -14,7 +14,7 @@ public static class DependencyInjection
         services.AddScoped<ICommandHandler<ReserveStockCommand, BatchDto>, ReserveStockCommandHandler>();
         services.AddScoped<ICommandHandler<DeleteBatchCommand, bool>, DeleteBatchCommandHandler>();
         services.AddScoped<IQueryHandler<GetBatchByIdQuery, BatchDto?>, GetBatchByIdQueryHandler>();
-        services.AddScoped<IQueryHandler<GetAllBatchesQuery, IReadOnlyList<BatchDto>>, GetAllBatchesQueryHandler>();
+        services.AddScoped<IQueryHandler<ListBatchesQuery, BatchPageDto>, ListBatchesQueryHandler>();
 
         return services;
     }

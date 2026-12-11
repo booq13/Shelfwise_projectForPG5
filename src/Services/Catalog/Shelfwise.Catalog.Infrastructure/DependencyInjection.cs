@@ -6,6 +6,7 @@ using Shelfwise.Catalog.Application.Abstractions;
 using Shelfwise.Catalog.Infrastructure.Persistence.Repositories;
 using Shelfwise.Catalog.Infrastructure.Time;
 using Shelfwise.Catalog.Infrastructure.Persistence.Seeders;
+using Shelfwise.Catalog.Infrastructure.Persistence.Idempotency;
 
 namespace Shelfwise.Catalog.Infrastructure;
 
@@ -40,7 +41,39 @@ public static class DependencyInjection
         services.AddScoped<IBatchRepository, SqlBatchRepository>();
         services.AddSingleton<IClock, SystemClock>();
         services.AddScoped<ICatalogDataSeeder, CatalogDataSeeder>();
+        services.AddScoped<IIdempotencyStore, SqlIdempotencyStore>();
+
+        // Distributed cache: Redis when a connection string is configured, in-memory fallback otherwise
+        var redisConnectionString = configuration.GetConnectionString("Redis");
+        if (!string.IsNullOrWhiteSpace(redisConnectionString))
+        {
+            services.AddStackExchangeRedisCache(options =>
+            {
+                options.Configuration = redisConnectionString;
+                options.InstanceName = "shelfwise:catalog:";
+            });
+        }
+        else
+        {
+            services.AddDistributedMemoryCache();
+        }
 
         return services;
+    }
+
+    /// <summary>Prepares the database for the active provider: migrations for SQL Server, EnsureCreated for InMemory.</summary>
+    public static async Task ApplyCatalogMigrationsAsync(this IServiceProvider serviceProvider, CancellationToken cancellationToken = default)
+    {
+        await using var scope = serviceProvider.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+
+        if (dbContext.Database.IsRelational())
+        {
+            await dbContext.Database.MigrateAsync(cancellationToken);
+        }
+        else
+        {
+            await dbContext.Database.EnsureCreatedAsync(cancellationToken);
+        }
     }
 }

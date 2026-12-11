@@ -15,6 +15,8 @@ Check the docs before introducing new types, exceptions, or endpoints so names s
 - `docs/architecture/fitness-functions.md` – architectural rules (`FF-01`..`FF-07`; `FF-01`..`FF-05` enforced by `CleanArchitectureGuardTests`)
 - `docs/contracts/openapi-catalog.yaml` – HTTP contract for the Catalog API
 
+**Contract first:** endpoints, DTOs, status codes, headers and error bodies must match `docs/contracts/openapi-*.yaml` 1:1 (exact JSON names, required/nullable, enums as strings). Change the contract first, then the code.
+
 ## Local Dev & Commands
 
 Run commands inside the dev container. MSSQL host is `mssql`; if you want to run without SQL Server, set `Persistence:UseInMemoryDatabase` to `true`.
@@ -22,10 +24,12 @@ Run commands inside the dev container. MSSQL host is `mssql`; if you want to run
 - Build: `dotnet build`
 - Run all tests: `dotnet test`
 - Run architecture checks only: `dotnet test --filter "FullyQualifiedName~CleanArchitectureGuardTests"`
+- Run Catalog integration tests (real SQL Server and Redis via Testcontainers, needs Docker): `dotnet test tests/Catalog/Shelfwise.Catalog.IntegrationTests`
+- Start Catalog API with its infrastructure: `docker compose up --build -d` (copy `.env.example` to `.env` first; API on http://localhost:5012, Scalar UI on /scalar/v1)
 - Start Catalog API: `dotnet run --project src/Services/Catalog/Shelfwise.Catalog.Presentation`
 - Add EF migration: `dotnet ef migrations add <Name> --project src/Services/Catalog/Shelfwise.Catalog.Infrastructure --startup-project src/Services/Catalog/Shelfwise.Catalog.Presentation --output-dir Persistence/Migrations`
 
-Don't consider a change finished until `dotnet build` and the full `dotnet test` suite (including `CleanArchitectureGuardTests`) pass with zero failures.
+Don't consider a change finished until `dotnet build` and the full `dotnet test` suite (including `CleanArchitectureGuardTests` and the integration tests, which need Docker) pass with zero failures.
 
 ## How We Work (Plan → Red → Green)
 
@@ -69,5 +73,6 @@ Services must never reference each other's projects, share DB schemas, or join t
 
 - Use xUnit with `Method_WhenCondition_ExpectedResult` naming.
 - Test Domain logic and ACL translators with real objects—use Moq only for repositories and external ports in Application tests.
+- Integration tests use real containers (Testcontainers + `WebApplicationFactory`): no EF InMemory, no repository or handler mocks. Assert the wire format (raw JSON, status codes, headers).
 - When testing failures, verify the exact exception type, its `Code`, and that aggregate state remained untouched. Avoid tests that merely assert mock setups.
-- Do not rely on `DateTime.Now` or `DateTime.UtcNow`; use a fixed date in tests (e.g., `Today = new DateOnly(2026, 11, 4)`).
+- Do not rely on `DateTime.Now` or `DateTime.UtcNow`; use a fixed date in tests (e.g., `Today = new DateOnly(2026, 11, 4)`).

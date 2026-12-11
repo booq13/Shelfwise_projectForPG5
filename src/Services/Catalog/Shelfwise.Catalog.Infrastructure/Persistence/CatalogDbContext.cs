@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Shelfwise.Catalog.Domain.Aggregates;
+using Shelfwise.Catalog.Infrastructure.Persistence.Idempotency;
 
 namespace Shelfwise.Catalog.Infrastructure.Persistence;
 
@@ -11,6 +12,7 @@ internal sealed class CatalogDbContext : DbContext
     }
 
     public DbSet<ProductBatch> Batches => Set<ProductBatch>();
+    public DbSet<IdempotentRequest> IdempotentRequests => Set<IdempotentRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

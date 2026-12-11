@@ -1,13 +1,21 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
+using Shelfwise.Catalog.Application.Abstractions;
 using Shelfwise.Catalog.Application.Abstractions.Messaging;
 using Shelfwise.Catalog.Application.DTOs;
+using Shelfwise.Catalog.Application.Features.Batches;
 using Shelfwise.Catalog.Application.Features.Batches.Commands;
 using Shelfwise.Catalog.Application.Features.Batches.Queries;
 using Shelfwise.Catalog.Domain.Exceptions;
 using Shelfwise.Catalog.Presentation.Contracts;
+using Shelfwise.Catalog.Presentation.Idempotency;
 
 namespace Shelfwise.Catalog.Presentation.Controllers;
 
+/// <summary>
+/// Endpoints and schemas follow docs/contracts/openapi-catalog.yaml 1:1.
+/// There is no try/catch here: DomainExceptionHandler maps every exception to application/problem+json.
+/// </summary>
 [ApiController]
 [Route("api/v1/batches")]
 public sealed class BatchesController : ControllerBase
@@ -16,142 +24,104 @@ public sealed class BatchesController : ControllerBase
     private readonly ICommandHandler<ReserveStockCommand, BatchDto> _reserveStock;
     private readonly ICommandHandler<DeleteBatchCommand, bool> _deleteBatch;
     private readonly IQueryHandler<GetBatchByIdQuery, BatchDto?> _getBatchById;
-    private readonly IQueryHandler<GetAllBatchesQuery, IReadOnlyList<BatchDto>> _getAllBatches;
+    private readonly IQueryHandler<ListBatchesQuery, BatchPageDto> _listBatches;
 
     public BatchesController(
         ICommandHandler<RegisterBatchCommand, BatchDto> registerBatch,
         ICommandHandler<ReserveStockCommand, BatchDto> reserveStock,
         ICommandHandler<DeleteBatchCommand, bool> deleteBatch,
         IQueryHandler<GetBatchByIdQuery, BatchDto?> getBatchById,
-        IQueryHandler<GetAllBatchesQuery, IReadOnlyList<BatchDto>> getAllBatches)
+        IQueryHandler<ListBatchesQuery, BatchPageDto> listBatches)
     {
         _registerBatch = registerBatch;
         _reserveStock = reserveStock;
         _deleteBatch = deleteBatch;
         _getBatchById = getBatchById;
-        _getAllBatches = getAllBatches;
+        _listBatches = listBatches;
     }
 
-    // Command: Register batch -> 201 Created
+    // registerBatch: 201 / 400 / 409 / 422
     [HttpPost]
+    [Idempotent]
+    [ProducesResponseType<BatchDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<ActionResult<BatchDto>> RegisterBatch(
+        [FromHeader(Name = IdempotencyFilter.HeaderName), Required] Guid? idempotencyKey,
         [FromBody] RegisterBatchRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var batch = await _registerBatch.HandleAsync(
-                new RegisterBatchCommand(request.ProductId, request.Quantity, request.ExpiryDate),
-                cancellationToken);
+        var batch = await _registerBatch.HandleAsync(
+            new RegisterBatchCommand(request.ProductId!.Value, request.Quantity!.Value, request.ExpiryDate!.Value),
+            cancellationToken);
 
-            return CreatedAtAction(nameof(GetBatch), new { batchId = batch.BatchId }, batch);
-        }
-        catch (DomainException ex)
-        {
-            return MapDomainException(ex);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { code = "validation.invalid_argument", message = ex.Message });
-        }
+        return Created($"/api/v1/batches/{batch.BatchId}", batch);
     }
 
-    // Query: Available stock per batch -> 200 / 404
+    // listBatches: 200 / 400
+    [HttpGet]
+    [ProducesResponseType<BatchPageDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    public async Task<ActionResult<BatchPageDto>> ListBatches(
+        [FromQuery] ListBatchesQueryParameters parameters,
+        CancellationToken cancellationToken)
+    {
+        // The cursor was already validated by ListBatchesQueryParameters (400 on a broken cursor)
+        BatchCursor.TryDecode(parameters.Cursor, out var after);
+
+        var sort = parameters.Sort.StartsWith('-') ? BatchSortOrder.ExpiryDateDescending : BatchSortOrder.ExpiryDateAscending;
+
+        var page = await _listBatches.HandleAsync(
+            new ListBatchesQuery(
+                parameters.ProductId, parameters.Status, parameters.ExpiresBefore, sort, parameters.PageSize, after),
+            cancellationToken);
+
+        return Ok(page);
+    }
+
+    // getBatch: 200 / 400 / 404
     [HttpGet("{batchId:guid}")]
+    [ProducesResponseType<BatchDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<ActionResult<BatchDto>> GetBatch(Guid batchId, CancellationToken cancellationToken)
     {
         var batch = await _getBatchById.HandleAsync(new GetBatchByIdQuery(batchId), cancellationToken);
-        if (batch is null)
-        {
-            return NotFound(new { code = "batch.not_found", message = $"Batch '{batchId}' was not found." });
-        }
 
-        return Ok(batch);
+        return batch is null
+            ? throw new BatchNotFoundException(batchId)
+            : Ok(batch);
     }
 
-    // Query: list of batches (optionally by product, earliest expiry first) -> 200
-    [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<BatchDto>>> GetBatches(
-        [FromQuery] Guid? productId,
-        CancellationToken cancellationToken)
-    {
-        var batches = await _getAllBatches.HandleAsync(new GetAllBatchesQuery(productId), cancellationToken);
-        return Ok(batches);
-    }
-
-    // Command: delete a batch -> 204 / 404 / 422
+    // deleteBatch: 204 / 400 / 404 / 422
     [HttpDelete("{batchId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> DeleteBatch(Guid batchId, CancellationToken cancellationToken)
     {
-        try
-        {
-            await _deleteBatch.HandleAsync(new DeleteBatchCommand(batchId), cancellationToken);
-            return NoContent();
-        }
-        catch (DomainException ex)
-        {
-            return MapDomainException(ex);
-        }
+        await _deleteBatch.HandleAsync(new DeleteBatchCommand(batchId), cancellationToken);
+        return NoContent();
     }
 
-    // Command: Reserve stock -> 200 / 400 / 404 / 422
+    // reserveStock: 200 / 400 / 404 / 409 / 422
     [HttpPost("{batchId:guid}/reservations")]
+    [Idempotent]
+    [ProducesResponseType<BatchDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<ActionResult<BatchDto>> ReserveStock(
         Guid batchId,
+        [FromHeader(Name = IdempotencyFilter.HeaderName), Required] Guid? idempotencyKey,
         [FromBody] ReserveStockRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var batch = await _reserveStock.HandleAsync(
-                new ReserveStockCommand(batchId, request.OrderId, request.Quantity),
-                cancellationToken);
+        var batch = await _reserveStock.HandleAsync(
+            new ReserveStockCommand(batchId, request.OrderId!.Value, request.Quantity!.Value),
+            cancellationToken);
 
-            return Ok(batch);
-        }
-        catch (DomainException ex)
-        {
-            return MapDomainException(ex);
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { code = "validation.invalid_argument", message = ex.Message });
-        }
+        return Ok(batch);
     }
-
-    // Domain exception -> HTTP status code (this mapping belongs only to Presentation)
-    private ActionResult MapDomainException(DomainException ex) => ex switch
-    {
-        BatchNotFoundException => NotFound(new { code = ex.Code, message = ex.Message }),
-
-        InvalidQuantityException =>
-            BadRequest(new { code = ex.Code, message = ex.Message }),
-
-        InvalidExpiryDateException =>
-            UnprocessableEntity(new { code = ex.Code, message = ex.Message }),
-
-        InsufficientStockException stockEx => UnprocessableEntity(new
-        {
-            code = stockEx.Code,
-            message = stockEx.Message,
-            requestedQuantity = stockEx.RequestedQuantity,
-            availableQuantity = stockEx.AvailableQuantity
-        }),
-
-        BatchExpiredException expiredEx => UnprocessableEntity(new
-        {
-            code = expiredEx.Code,
-            message = expiredEx.Message,
-            expiryDate = expiredEx.ExpiryDate
-        }),
-
-        BatchHasReservationsException reservationsEx => UnprocessableEntity(new
-        {
-            code = reservationsEx.Code,
-            message = reservationsEx.Message,
-            reservationCount = reservationsEx.ReservationCount
-        }),
-
-        _ => UnprocessableEntity(new { code = ex.Code, message = ex.Message })
-    };
 }

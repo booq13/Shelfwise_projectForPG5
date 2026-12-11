@@ -22,6 +22,6 @@ internal sealed class RegisterBatchCommandHandler : ICommandHandler<RegisterBatc
         var batch = ProductBatch.Register(command.ProductId, command.Quantity, command.ExpiryDate, _clock.Today);
 
         await _batchRepository.SaveAsync(batch, cancellationToken);
-        return batch.ToDto();
+        return batch.ToDto(_clock.Today);
     }
 }

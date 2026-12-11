@@ -25,16 +25,6 @@ internal sealed class CatalogDataSeeder : ICatalogDataSeeder
 
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
-        // Prepare the database for the active provider
-        if (_dbContext.Database.IsRelational())
-        {
-            await _dbContext.Database.MigrateAsync(cancellationToken);
-        }
-        else
-        {
-            await _dbContext.Database.EnsureCreatedAsync(cancellationToken);
-        }
-
         // Idempotency: if there are already batches, do nothing
         if (await _dbContext.Batches.AnyAsync(cancellationToken))
         {

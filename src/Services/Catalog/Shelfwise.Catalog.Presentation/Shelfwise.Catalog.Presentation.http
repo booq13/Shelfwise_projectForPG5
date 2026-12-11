@@ -1,55 +1,99 @@
 @HostAddress = http://localhost:5012
 
-### 1. List of batches (two are seeded on startup); add ?productId=<guid> to filter
-GET {{HostAddress}}/api/v1/batches
+# Both POST endpoints require an Idempotency-Key (UUID). The same key + the same body replays the saved answer
+# (header Idempotent-Replayed: true); the same key + another body -> 422 idempotency.payload_mismatch.
+
+### 1. List of batches (two are seeded on startup). Keyset paging: pageSize 1..100, sort=expiryDate|-expiryDate,
+###    filters productId, status (Active|SoldOut|Expired|WrittenOff), expiresBefore; pass nextCursor as cursor
+GET {{HostAddress}}/api/v1/batches?pageSize=1
+
+### 1b. Next page (paste nextCursor from 1)
+GET {{HostAddress}}/api/v1/batches?pageSize=1&cursor=PASTE-NEXT-CURSOR
 
 ### 2. One batch (paste a batchId from the list above)
 GET {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID
 
-### 3. Register a new batch -> 201 Created
+### 3. Register a new batch -> 201 Created + Location
+POST {{HostAddress}}/api/v1/batches
+Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-111111111111
+
+{
+  "productId": "55555555-5555-5555-5555-555555555555",
+  "quantity": 10,
+  "expiryDate": "2099-01-31"
+}
+
+### 3b. Replay: the same request again -> 201, same batchId, header Idempotent-Replayed: true
+POST {{HostAddress}}/api/v1/batches
+Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-111111111111
+
+{
+  "productId": "55555555-5555-5555-5555-555555555555",
+  "quantity": 10,
+  "expiryDate": "2099-01-31"
+}
+
+### 3c. Payload mismatch: same key, other body -> 422 idempotency.payload_mismatch
+POST {{HostAddress}}/api/v1/batches
+Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-111111111111
+
+{
+  "productId": "55555555-5555-5555-5555-555555555555",
+  "quantity": 99,
+  "expiryDate": "2099-01-31"
+}
+
+### 3d. Missing Idempotency-Key -> 400 validation.contract_violation
 POST {{HostAddress}}/api/v1/batches
 Content-Type: application/json
 
 {
   "productId": "55555555-5555-5555-5555-555555555555",
   "quantity": 10,
-  "expiryDate": "2027-01-31"
+  "expiryDate": "2099-01-31"
 }
 
-### 4. Reserve stock -> 200 OK (paste the batchId from step 3)
+### 4. Reserve stock -> 200 OK (paste the batchId from step 3); repeat it: 200 + Idempotent-Replayed: true, stock reserved once
 POST {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID/reservations
 Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-222222222222
 
 {
   "orderId": "66666666-6666-6666-6666-666666666666",
   "quantity": 4
 }
 
-### 5. Reserve from the sold-out yogurt batch -> 422 (paste its batchId from step 1)
+### 5. Reserve from the sold-out yogurt batch -> 422 batch.insufficient_stock (paste its batchId from step 1)
 POST {{HostAddress}}/api/v1/batches/PASTE-YOGURT-BATCH-ID/reservations
 Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-333333333333
 
 {
   "orderId": "44444444-4444-4444-4444-444444444444",
   "quantity": 1
 }
 
-### 6. Delete a batch without reservations -> 204 No Content (a batch with reservations -> 422 batch.has_reservations)
+### 6. Delete a batch without reservations -> 204 No Content
 DELETE {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID
 
 ### 7a. Delete with reservations, step 1: register a batch -> 201 (paste its batchId below)
 POST {{HostAddress}}/api/v1/batches
 Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-444444444444
 
 {
   "productId": "77777777-7777-7777-7777-777777777777",
   "quantity": 5,
-  "expiryDate": "2027-01-31"
+  "expiryDate": "2099-01-31"
 }
 
 ### 7b. Delete with reservations, step 2: reserve stock on it -> 200
 POST {{HostAddress}}/api/v1/batches/PASTE-BATCH-ID-FROM-7A/reservations
 Content-Type: application/json
+Idempotency-Key: 0d9c1e2a-5b7f-4c1a-9a3e-555555555555
 
 {
   "orderId": "88888888-8888-8888-8888-888888888888",
